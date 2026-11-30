@@ -1,0 +1,13 @@
+# PlatformIO
+.pio/
+.vscode/
+
+# JetBrains
+.idea/
+cmake-build-*/
+
+# macOS
+.DS_Store
+
+# Secrets (Wi-Fi, Telegram token)
+include/secrets.h
