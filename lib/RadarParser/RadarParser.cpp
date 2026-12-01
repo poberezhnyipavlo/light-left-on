@@ -20,12 +20,15 @@ std::optional<RadarReport> RadarParser::feed(uint8_t b) {
             length_low_byte_ = b;
             length_bytes_read_ = 1;
         } else {
-            expected_data_length_ = length_low_byte_ | (b << 8);
+            expected_data_length_ = static_cast<uint16_t>(length_low_byte_ | (b << 8));
             length_bytes_read_ = 0;
-            state_ = ParserState::kReadData;
+            if (expected_data_length_ == kReportDataLength) {
+                data_bytes_read_ = 0;
+                state_ = ParserState::kReadData;
+            } else {
+                state_ = ParserState::kSeekHeader;
+            }
         }
-    } else if (state_ == ParserState::kReadData && expected_data_length_ > kMaxDataLength) {
-        state_ = ParserState::kSeekHeader;
     } else if (state_ == ParserState::kReadData) {
         data_[data_bytes_read_] = b;
         data_bytes_read_++;
@@ -51,6 +54,9 @@ std::optional<RadarReport> RadarParser::feed(uint8_t b) {
 }
 
 std::optional<RadarReport> RadarParser::decodeReport() const {
+    if (!hasValidDataMarkers()) {
+        return std::nullopt;
+    }
     std::optional<TargetState> state = readState(kTargetStateOffset);
     if (!state) {
         return std::nullopt;
@@ -59,16 +65,13 @@ std::optional<RadarReport> RadarParser::decodeReport() const {
     const uint16_t moving_distance_cm = readUint16(kMovingDistanceOffset);
     const uint16_t stationary_distance_cm = readUint16(kStationaryDistanceOffset);
 
-    RadarReport report;
-    report.state = state.value();
-    report.moving_distance_cm = moving_distance_cm;
-    report.stationary_distance_cm = stationary_distance_cm;
+    RadarReport report{state.value(), moving_distance_cm, stationary_distance_cm};
 
     return report;
 }
 
 uint16_t RadarParser::readUint16(std::size_t offset) const {
-    return data_[offset] | (data_[offset + 1] << 8);
+    return static_cast<uint16_t>(data_[offset] | (data_[offset + 1] << 8));
 }
 
 std::optional<TargetState> RadarParser::readState(std::size_t offset) const {
@@ -85,4 +88,9 @@ std::optional<TargetState> RadarParser::readState(std::size_t offset) const {
         default:
             return std::nullopt;
     }
+}
+
+bool RadarParser::hasValidDataMarkers() const {
+    return data_[kDataTypeOffset] == kReportDataType && data_[kDataHeadOffset] == kDataHead &&
+           data_[kDataTailOffset] == kDataTail && data_[kDataCheckOffset] == kDataCheck;
 }
