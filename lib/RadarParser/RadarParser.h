@@ -1,0 +1,56 @@
+#pragma once
+
+#include <array>
+#include <optional>
+#include <cstdint>
+
+enum class TargetState {
+    kNone,
+    kMoving,
+    kStationary,
+    kBoth,
+};
+
+struct RadarReport {
+    TargetState state;
+    uint16_t moving_distance_cm;
+    uint16_t stationary_distance_cm;
+};
+
+class RadarParser {
+public:
+    std::optional<RadarReport> feed(uint8_t b);
+
+private:
+    enum class ParserState {
+        kSeekHeader,
+        kReadLength,
+        kReadData,
+        kReadTail,
+    };
+
+    ParserState state_ = ParserState::kSeekHeader;
+    uint8_t header_bytes_matched_ = 0;
+    uint8_t tail_bytes_matched_ = 0;
+    uint8_t length_bytes_read_ = 0;
+    uint8_t length_low_byte_ = 0;
+    uint16_t expected_data_length_ = 0;
+    uint16_t data_bytes_read_ = 0;
+
+    static constexpr std::size_t kMaxDataLength = 32;
+    std::array<uint8_t, kMaxDataLength> data_{};
+
+    static constexpr std::size_t kMarkerSize = 4;
+    using FrameMarker = std::array<uint8_t, kMarkerSize>;
+
+    static constexpr FrameMarker kHeader = {0xF4, 0xF3, 0xF2, 0xF1};
+    static constexpr FrameMarker kTail = {0xF8, 0xF7, 0xF6, 0xF5};
+
+    static constexpr std::size_t kTargetStateOffset = 2;
+    static constexpr std::size_t kMovingDistanceOffset = 3;
+    static constexpr std::size_t kStationaryDistanceOffset = 6;
+
+    [[nodiscard]] std::optional<RadarReport> decodeReport() const;
+    [[nodiscard]] uint16_t readUint16(std::size_t offset) const;
+    [[nodiscard]] std::optional<TargetState> readState(std::size_t offset) const;
+};
