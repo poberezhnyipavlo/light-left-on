@@ -1,12 +1,12 @@
 #include <Arduino.h>
-
-#include <string>
+#include <WiFi.h>
 
 #include "LightStatusHandler.h"
 #include "RadarParser.h"
 #include "ReminderPolicy.h"
 #include "drivers/Light/LightDriver.h"
 #include "drivers/Radar/RadarDriver.h"
+#include "secrets.h"
 
 namespace {
 namespace pins {
@@ -36,6 +36,8 @@ constexpr uint32_t kRepeatIntervalMs = 1 * kMsPerMinute;
 constexpr uint8_t kMaxTimesSent = 10;
 }  // namespace reminder_config
 
+bool was_wifi_connected = false;
+
 RadarDriver
     radar_driver(radar_config::kSpeed, radar_config::kConfig, pins::kRadarRx, pins::kRadarTx);
 LightDriver light_driver(pins::kLightSensor);
@@ -56,9 +58,29 @@ void setup() {
     Serial.println("light-left-on");
 
     radar_driver.begin();
+
+    WiFi.persistent(false);
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 }
 
 void loop() {
+    const bool is_wifi_connected = WiFi.status() == WL_CONNECTED;
+    if (is_wifi_connected != was_wifi_connected) {
+        if (is_wifi_connected) {
+            Serial.printf(
+                "[%lu] Wi-Fi connected, IP %s, RSSI %ld dBm\n",
+                static_cast<unsigned long>(millis()),
+                WiFi.localIP().toString().c_str(),
+                static_cast<long>(WiFi.RSSI())
+            );
+        } else {
+            Serial.printf("[%lu] Wi-Fi lost\n", static_cast<unsigned long>(millis()));
+        }
+        was_wifi_connected = is_wifi_connected;
+    }
+
     const auto raw_light = light_driver.read();
     const auto light_status = light_status_handler.update(raw_light);
 
@@ -66,17 +88,15 @@ void loop() {
         if (const auto report = radar_parser.feed(radar_driver.read())) {
             const bool is_present = report->state != TargetState::kNone;
             const auto reminder = reminder_policy.update(light_status, is_present, millis());
-            const char* reminder_text = "";
             if (reminder == ReminderAction::kNone) {
-                reminder_text = "не має";
+                continue;
             }
-            if (reminder == ReminderAction::kGentle) {
-                reminder_text = "перше";
-            }
-            if (reminder == ReminderAction::kAngry) {
-                reminder_text = "наступні";
-            }
-            Serial.printf("нагадування: %s\n", reminder_text);
+            const char* reminder_text = reminder == ReminderAction::kGentle ? "перше" : "наступні";
+            Serial.printf(
+                "[%lu] нагадування: %s\n",
+                static_cast<unsigned long>(millis()),
+                reminder_text
+            );
         }
     }
 }
