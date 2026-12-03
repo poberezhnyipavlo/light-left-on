@@ -43,7 +43,35 @@ constexpr int32_t kConnectTimeoutMs = 10000;
 constexpr uint16_t kReadTimeoutMs = 10000;
 }  // namespace telegram_config
 
+namespace notify_config {
+constexpr int kQueueLength = 1;
+constexpr uint32_t kTaskStackSize = 8192;
+constexpr UBaseType_t kTaskPriority = 1;
+constexpr uint32_t kPowerOnRetryDelayMs = 1000;
+}  // namespace notify_config
+
+enum class Notification {
+    kPowerOn,
+    kGentle,
+    kAngry,
+};
+
+const char* toText(Notification notification) {
+    switch (notification) {
+        case Notification::kPowerOn:
+            return "🎉 УРА, світло є! 💡🎆";
+        case Notification::kGentle:
+            return "💡 Світло горить, а нікого нема. Вимкни, будь ласка 🙏";
+        case Notification::kAngry:
+            return "😤 Та вимкни вже нарешті! Так ЗП ні на що не вистачить 💸";
+    }
+
+    return "Шось невідоме";
+}
+
 bool was_wifi_connected = false;
+
+QueueHandle_t notify_queue;
 
 RadarDriver
     radar_driver(radar_config::kSpeed, radar_config::kConfig, pins::kRadarRx, pins::kRadarTx);
@@ -62,6 +90,24 @@ TelegramSender telegram_sender{
     telegram_config::kConnectTimeoutMs,
     telegram_config::kReadTimeoutMs
 };
+
+void notifyTask(void* /*param*/) {
+    for (;;) {
+        Notification notification;
+        if (xQueueReceive(notify_queue, &notification, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+        const char* message = toText(notification);
+        Serial.printf("[%lu] notify: %s\n", static_cast<unsigned long>(millis()), message);
+
+        while (!telegram_sender.send(message)) {
+            if (notification != Notification::kPowerOn) {
+                break;
+            }
+            vTaskDelay(pdMS_TO_TICKS(notify_config::kPowerOnRetryDelayMs));
+        }
+    }
+}
 }  // namespace
 
 void setup() {
@@ -77,13 +123,33 @@ void setup() {
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+
+    notify_queue = xQueueCreate(notify_config::kQueueLength, sizeof(Notification));
+    if (notify_queue == nullptr) {
+        Serial.printf("[%lu] cannot create queue\n", static_cast<unsigned long>(millis()));
+        abort();
+    }
+    const BaseType_t created = xTaskCreate(
+        notifyTask,
+        "notifyTask",
+        notify_config::kTaskStackSize,
+        nullptr,
+        notify_config::kTaskPriority,
+        nullptr
+    );
+    if (created != pdPASS) {
+        Serial.printf("[%lu] cannot create notify task\n", static_cast<unsigned long>(millis()));
+        abort();
+    }
+
+    Notification notification = Notification::kPowerOn;
+    xQueueSend(notify_queue, &notification, portMAX_DELAY);
 }
 
 void loop() {
     const bool is_wifi_connected = WiFi.status() == WL_CONNECTED;
     if (is_wifi_connected != was_wifi_connected) {
         if (is_wifi_connected) {
-            bool status = telegram_sender.send("test");
             Serial.printf(
                 "[%lu] Wi-Fi connected, IP %s, RSSI %ld dBm\n",
                 static_cast<unsigned long>(millis()),
@@ -106,12 +172,11 @@ void loop() {
             if (reminder == ReminderAction::kNone) {
                 continue;
             }
-            const char* reminder_text = reminder == ReminderAction::kGentle ? "перше" : "наступні";
-            Serial.printf(
-                "[%lu] нагадування: %s\n",
-                static_cast<unsigned long>(millis()),
-                reminder_text
-            );
+            Notification notification = Notification::kGentle;
+            if (reminder == ReminderAction::kAngry) {
+                notification = Notification::kAngry;
+            }
+            xQueueOverwrite(notify_queue, &notification);
         }
     }
 }
