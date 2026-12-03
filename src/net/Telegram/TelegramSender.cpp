@@ -7,7 +7,7 @@
 namespace {
 constexpr int kHttpOkFirst = 200;
 constexpr int kHttpOkLast = 299;
-}
+}  // namespace
 
 TelegramSender::TelegramSender(
     const char* bot_token,
@@ -48,10 +48,16 @@ bool TelegramSender::send(const char* text) const {
     }
 
     if (status > 0) {
-        Serial.printf("[%lu] Send failed: code %d %s \n", millis(), status, http.getString().c_str());
+        Serial
+            .printf("[%lu] Send failed: code %d %s \n", millis(), status, http.getString().c_str());
     }
     if (status < 0) {
-        Serial.printf("[%lu] Send failed: code %d %s \n", millis(), status, HTTPClient::errorToString(status).c_str());
+        Serial.printf(
+            "[%lu] Send failed: code %d %s \n",
+            millis(),
+            status,
+            HTTPClient::errorToString(status).c_str()
+        );
     }
 
     http.end();

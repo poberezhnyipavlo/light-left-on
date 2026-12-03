@@ -47,7 +47,7 @@ namespace notify_config {
 constexpr int kQueueLength = 1;
 constexpr uint32_t kTaskStackSize = 8192;
 constexpr UBaseType_t kTaskPriority = 1;
-constexpr uint32_t kPowerOnRetryDelayMs = 1000;
+constexpr uint32_t kPowerOnRetryDelayMs = 10000;
 }  // namespace notify_config
 
 enum class Notification {
