@@ -4,6 +4,8 @@
 
 class TelegramSender {
 public:
+    // bot_token and chat_id are not copied: the strings must outlive this object
+    // (here they are constexpr constants from secrets.h, alive for the whole program).
     TelegramSender(
         const char* bot_token,
         const char* chat_id,

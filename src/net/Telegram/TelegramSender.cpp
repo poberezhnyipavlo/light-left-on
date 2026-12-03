@@ -34,9 +34,15 @@ bool TelegramSender::send(const char* text) const {
 
     const String url = String(kBaseUrl) + bot_token_ + "/sendMessage";
     if (!http.begin(client, url)) {
+        Serial.printf(
+            "[%lu] Send failed: cannot begin request\n",
+            static_cast<unsigned long>(millis())
+        );
         return false;
     }
 
+    // text is inserted into JSON without escaping: it must not contain " or \.
+    // Our texts are fixed (toText), so this is safe.
     const String payload = "{\"chat_id\":\"" + String(chat_id_) + "\",\"text\":\"" + text + "\"}";
     http.addHeader("Content-Type", "application/json");
     const int status = http.POST(payload);
@@ -49,11 +55,11 @@ bool TelegramSender::send(const char* text) const {
 
     if (status > 0) {
         Serial
-            .printf("[%lu] Send failed: code %d %s \n", millis(), status, http.getString().c_str());
+            .printf("[%lu] Send failed: code %d %s\n", millis(), status, http.getString().c_str());
     }
     if (status < 0) {
         Serial.printf(
-            "[%lu] Send failed: code %d %s \n",
+            "[%lu] Send failed: code %d %s\n",
             millis(),
             status,
             HTTPClient::errorToString(status).c_str()
