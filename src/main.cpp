@@ -6,6 +6,7 @@
 #include "ReminderPolicy.h"
 #include "drivers/Light/LightDriver.h"
 #include "drivers/Radar/RadarDriver.h"
+#include "net/Telegram/TelegramSender.h"
 #include "secrets.h"
 
 namespace {
@@ -36,6 +37,12 @@ constexpr uint32_t kRepeatIntervalMs = 1 * kMsPerMinute;
 constexpr uint8_t kMaxTimesSent = 10;
 }  // namespace reminder_config
 
+namespace telegram_config {
+constexpr uint32_t kHandshakeTimeoutS = 15;
+constexpr int32_t kConnectTimeoutMs = 10000;
+constexpr uint16_t kReadTimeoutMs = 10000;
+}  // namespace telegram_config
+
 bool was_wifi_connected = false;
 
 RadarDriver
@@ -47,6 +54,13 @@ ReminderPolicy reminder_policy{
     reminder_config::kFirstReminderDelayMs,
     reminder_config::kRepeatIntervalMs,
     reminder_config::kMaxTimesSent
+};
+TelegramSender telegram_sender{
+    TELEGRAM_BOT_TOKEN,
+    TELEGRAM_CHAT_ID,
+    telegram_config::kHandshakeTimeoutS,
+    telegram_config::kConnectTimeoutMs,
+    telegram_config::kReadTimeoutMs
 };
 }  // namespace
 
@@ -69,6 +83,7 @@ void loop() {
     const bool is_wifi_connected = WiFi.status() == WL_CONNECTED;
     if (is_wifi_connected != was_wifi_connected) {
         if (is_wifi_connected) {
+            bool status = telegram_sender.send("test");
             Serial.printf(
                 "[%lu] Wi-Fi connected, IP %s, RSSI %ld dBm\n",
                 static_cast<unsigned long>(millis()),
