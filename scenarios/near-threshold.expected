@@ -1,0 +1,10 @@
+00:00:00 light=3700 present=0
+00:00:00 off
+00:01:00 light=3450 present=0
+00:02:00 light=3390 present=0
+00:02:00 on
+00:03:00 light=3450 present=0
+00:04:00 light=3510 present=0
+00:04:00 off
+00:05:00 light=3450 present=0
+end
