@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <HTTPClient.h>
 #include <WiFi.h>
 
 #include "LightStatusHandler.h"
@@ -49,6 +50,73 @@ constexpr uint32_t kTaskStackSize = 8192;
 constexpr UBaseType_t kTaskPriority = 1;
 constexpr uint32_t kPowerOnRetryDelayMs = 10000;
 }  // namespace notify_config
+
+#ifdef LIGHT_LOGGING
+namespace light_log_config {
+constexpr uint32_t kIntervalMs = 30000;
+constexpr int32_t kConnectTimeoutMs = 1500;
+constexpr uint16_t kReadTimeoutMs = 1000;
+constexpr uint32_t kTaskStackSize = 6144;
+constexpr int kQueueLength = 1;
+constexpr UBaseType_t kTaskPriority = 1;
+}  // namespace light_log_config
+
+struct LightSample {
+    uint16_t raw;
+    LightStatus status;
+};
+
+const char* toString(LightStatus status) {
+    switch (status) {
+        case LightStatus::kOn:
+            return "on";
+        case LightStatus::kOff:
+            return "off";
+    }
+    return "unknown";
+}
+
+QueueHandle_t light_mailbox;
+
+void lightLogTask(void* /*param*/) {
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(light_log_config::kIntervalMs));
+        LightSample sample{};
+        if (xQueuePeek(light_mailbox, &sample, 0) != pdTRUE) {
+            continue;
+        }
+        const char* message = toString(sample.status);
+        char body[48];
+        snprintf(body, sizeof(body), R"({"raw":%u,"status":"%s"})", sample.raw, message);
+
+        HTTPClient http;
+        NetworkClient client;
+        http.setConnectTimeout(light_log_config::kConnectTimeoutMs);
+        http.setTimeout(light_log_config::kReadTimeoutMs);
+        if (!http.begin(client, LIGHT_LOG_URL)) {
+            Serial.printf(
+                "[%lu] Send failed log: cannot begin request\n",
+                static_cast<unsigned long>(millis())
+            );
+            http.end();
+            continue;
+        }
+
+        http.addHeader("Content-Type", "application/json");
+        const int status = http.POST(body);
+        if (status != 204) {
+            Serial.printf("[%lu] light log failed: %d\n", static_cast<unsigned long>(millis()), status);
+        }
+        http.end();
+        Serial.printf(
+            "[%lu] light log: stack free min %u bytes\n",
+            static_cast<unsigned long>(millis()),
+            static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr))
+        );
+    }
+}
+
+#endif
 
 enum class Notification {
     kPowerOn,
@@ -144,6 +212,26 @@ void setup() {
 
     Notification notification = Notification::kPowerOn;
     xQueueSend(notify_queue, &notification, portMAX_DELAY);
+
+#ifdef LIGHT_LOGGING
+    light_mailbox = xQueueCreate(light_log_config::kQueueLength, sizeof(LightSample));
+    if (light_mailbox == nullptr) {
+        Serial.printf("[%lu] cannot create log queue\n", static_cast<unsigned long>(millis()));
+        abort();
+    }
+    const BaseType_t created_logger = xTaskCreate(
+        lightLogTask,
+        "lightLogTask",
+        light_log_config::kTaskStackSize,
+        nullptr,
+        light_log_config::kTaskPriority,
+        nullptr
+    );
+    if (created_logger != pdPASS) {
+        Serial.printf("[%lu] cannot create logger\n", static_cast<unsigned long>(millis()));
+        abort();
+    }
+#endif
 }
 
 void loop() {
@@ -164,6 +252,10 @@ void loop() {
 
     const auto raw_light = light_driver.read();
     const auto light_status = light_status_handler.update(raw_light);
+#ifdef LIGHT_LOGGING
+    const LightSample sample{raw_light, light_status};
+    xQueueOverwrite(light_mailbox, &sample);
+#endif
 
     while (radar_driver.available()) {
         if (const auto report = radar_parser.feed(radar_driver.read())) {
