@@ -51,6 +51,8 @@ constexpr UBaseType_t kTaskPriority = 1;
 constexpr uint32_t kPowerOnRetryDelayMs = 10000;
 }  // namespace notify_config
 
+std::string power_on_text;
+
 #ifdef LIGHT_LOGGING
 namespace light_log_config {
 constexpr uint32_t kIntervalMs = 30000;
@@ -93,6 +95,7 @@ void lightLogTask(void* /*param*/) {
         NetworkClient client;
         http.setConnectTimeout(light_log_config::kConnectTimeoutMs);
         http.setTimeout(light_log_config::kReadTimeoutMs);
+        http.setReuse(false);
         if (!http.begin(client, LIGHT_LOG_URL)) {
             Serial.printf(
                 "[%lu] Send failed log: cannot begin request\n",
@@ -105,13 +108,23 @@ void lightLogTask(void* /*param*/) {
         http.addHeader("Content-Type", "application/json");
         const int status = http.POST(body);
         if (status != 204) {
-            Serial.printf("[%lu] light log failed: %d\n", static_cast<unsigned long>(millis()), status);
+            Serial.printf(
+                "[%lu] light log failed: %d\n",
+                static_cast<unsigned long>(millis()),
+                status
+            );
         }
         http.end();
         Serial.printf(
             "[%lu] light log: stack free min %u bytes\n",
             static_cast<unsigned long>(millis()),
             static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr))
+        );
+        Serial.printf(
+            "[%lu] heap free %u, min %u\n",
+            static_cast<unsigned long>(millis()),
+            static_cast<unsigned>(ESP.getFreeHeap()),
+            static_cast<unsigned>(ESP.getMinFreeHeap())
         );
     }
 }
@@ -127,7 +140,7 @@ enum class Notification {
 const char* toText(Notification notification) {
     switch (notification) {
         case Notification::kPowerOn:
-            return "🎉 УРА, світло є! 💡🎆";
+            return power_on_text.c_str();
         case Notification::kGentle:
             return "💡 Світло горить, а нікого нема. Вимкни, будь ласка 🙏";
         case Notification::kAngry:
@@ -176,6 +189,29 @@ void notifyTask(void* /*param*/) {
         }
     }
 }
+
+const char* resetReasonName(esp_reset_reason_t reason) {
+    switch (reason) {
+        case ESP_RST_POWERON:
+            return "POWERON";
+        case ESP_RST_BROWNOUT:
+            return "BROWNOUT";
+        case ESP_RST_EXT:
+            return "EXT";
+        case ESP_RST_SW:
+            return "SW";
+        case ESP_RST_PANIC:
+            return "PANIC";
+        case ESP_RST_INT_WDT:
+            return "INT_WDT";
+        case ESP_RST_TASK_WDT:
+            return "TASK_WDT";
+        case ESP_RST_WDT:
+            return "WDT";
+        default:
+            return "OTHER";
+    }
+}
 }  // namespace
 
 void setup() {
@@ -184,7 +220,11 @@ void setup() {
 
     Serial.println();
     Serial.println("light-left-on");
+    const esp_reset_reason_t reset_reason = esp_reset_reason();
+    const char* reason_restart = resetReasonName(reset_reason);
+    power_on_text = std::string("🎉 УРА, світло є! 💡🎆(") + reason_restart + ")";
 
+    Serial.printf("[%lu] reason restart: %s\n", static_cast<unsigned long>(millis()), reason_restart);
     radar_driver.begin();
 
     WiFi.persistent(false);

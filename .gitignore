@@ -11,3 +11,6 @@ cmake-build-*/
 
 # Secrets (Wi-Fi, Telegram token)
 include/secrets.h
+
+# PlatformIO device monitor logs (log2file)
+logs/*
