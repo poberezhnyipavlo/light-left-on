@@ -18,8 +18,8 @@ constexpr int8_t kRadarRx = 16;
 }  // namespace pins
 
 namespace light_config {
-constexpr uint16_t kOnBelow = 3400;
-constexpr uint16_t kOffAbove = 3500;
+constexpr uint16_t kOnBelow = 1750;
+constexpr uint16_t kOffAbove = 1950;
 static_assert(
     kOnBelow < kOffAbove,
     "kOnBelow must be less than kOffAbove, otherwise there is no hysteresis band"
