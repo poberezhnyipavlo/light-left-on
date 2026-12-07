@@ -1,9 +1,9 @@
-00:00:00 light=3150 present=1
+00:00:00 light=1400 present=1
 00:00:00 on
-00:01:00 light=3150 present=0
+00:01:00 light=1400 present=0
 00:04:00 gentle
 00:05:00 angry
 00:06:00 angry
-00:06:40 light=3700 present=0
+00:06:40 light=2600 present=0
 00:06:40 off
 end

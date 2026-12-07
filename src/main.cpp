@@ -2,8 +2,10 @@
 #include <HTTPClient.h>
 #include <WiFi.h>
 
+#include "Config.h"
 #include "LightStatusHandler.h"
 #include "RadarParser.h"
+#include "ReminderCore.h"
 #include "ReminderPolicy.h"
 #include "drivers/Light/LightDriver.h"
 #include "drivers/Radar/RadarDriver.h"
@@ -17,26 +19,10 @@ constexpr int8_t kRadarTx = 17;
 constexpr int8_t kRadarRx = 16;
 }  // namespace pins
 
-namespace light_config {
-constexpr uint16_t kOnBelow = 1750;
-constexpr uint16_t kOffAbove = 1950;
-static_assert(
-    kOnBelow < kOffAbove,
-    "kOnBelow must be less than kOffAbove, otherwise there is no hysteresis band"
-);
-}  // namespace light_config
-
 namespace radar_config {
 constexpr uint32_t kConfig = SERIAL_8N1;
 constexpr uint32_t kSpeed = 256000;
 }  // namespace radar_config
-
-namespace reminder_config {
-constexpr uint32_t kMsPerMinute = 60 * 1000;
-constexpr uint32_t kFirstReminderDelayMs = 3 * kMsPerMinute;
-constexpr uint32_t kRepeatIntervalMs = 1 * kMsPerMinute;
-constexpr uint8_t kMaxTimesSent = 10;
-}  // namespace reminder_config
 
 namespace telegram_config {
 constexpr uint32_t kHandshakeTimeoutS = 15;
@@ -157,13 +143,14 @@ QueueHandle_t notify_queue;
 RadarDriver
     radar_driver(radar_config::kSpeed, radar_config::kConfig, pins::kRadarRx, pins::kRadarTx);
 LightDriver light_driver(pins::kLightSensor);
-LightStatusHandler light_status_handler(light_config::kOnBelow, light_config::kOffAbove);
-RadarParser radar_parser{};
-ReminderPolicy reminder_policy{
+ReminderCore core(
     reminder_config::kFirstReminderDelayMs,
     reminder_config::kRepeatIntervalMs,
-    reminder_config::kMaxTimesSent
-};
+    reminder_config::kMaxTimesSent,
+    light_config::kOnBelow,
+    light_config::kOffAbove
+);
+RadarParser radar_parser{};
 TelegramSender telegram_sender{
     TELEGRAM_BOT_TOKEN,
     TELEGRAM_CHAT_ID,
@@ -224,7 +211,8 @@ void setup() {
     const char* reason_restart = resetReasonName(reset_reason);
     power_on_text = std::string("🎉 УРА, світло є! 💡🎆(") + reason_restart + ")";
 
-    Serial.printf("[%lu] reason restart: %s\n", static_cast<unsigned long>(millis()), reason_restart);
+    Serial
+        .printf("[%lu] reason restart: %s\n", static_cast<unsigned long>(millis()), reason_restart);
     radar_driver.begin();
 
     WiFi.persistent(false);
@@ -291,21 +279,21 @@ void loop() {
     }
 
     const auto raw_light = light_driver.read();
-    const auto light_status = light_status_handler.update(raw_light);
-#ifdef LIGHT_LOGGING
-    const LightSample sample{raw_light, light_status};
-    xQueueOverwrite(light_mailbox, &sample);
-#endif
 
     while (radar_driver.available()) {
-        if (const auto report = radar_parser.feed(radar_driver.read())) {
-            const bool is_present = report->state != TargetState::kNone;
-            const auto reminder = reminder_policy.update(light_status, is_present, millis());
-            if (reminder == ReminderAction::kNone) {
+        if (const auto radar_report = radar_parser.feed(radar_driver.read())) {
+            const auto action = core.step(radar_report->isPresent(), raw_light, millis());
+
+#ifdef LIGHT_LOGGING
+            const LightSample sample{raw_light, core.lightStatus()};
+            xQueueOverwrite(light_mailbox, &sample);
+#endif
+
+            if (action == ReminderAction::kNone) {
                 continue;
             }
             Notification notification = Notification::kGentle;
-            if (reminder == ReminderAction::kAngry) {
+            if (action == ReminderAction::kAngry) {
                 notification = Notification::kAngry;
             }
             xQueueOverwrite(notify_queue, &notification);

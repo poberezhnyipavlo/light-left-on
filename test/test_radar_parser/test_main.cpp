@@ -253,6 +253,26 @@ TEST(RadarParser, RejectsWrongDataHead) {
     EXPECT_FALSE(result.has_value());
 }
 
+TEST(RadarReport, IsPresentWhenStationary) {
+    constexpr RadarReport report{TargetState::kStationary, 79, 79};
+    EXPECT_TRUE(report.isPresent());
+}
+
+TEST(RadarReport, IsPresentWhenMoving) {
+    constexpr RadarReport report{TargetState::kMoving, 79, 79};
+    EXPECT_TRUE(report.isPresent());
+}
+
+TEST(RadarReport, IsNotPresentWhenNone) {
+    constexpr RadarReport report{TargetState::kNone, 328, 328};
+    EXPECT_FALSE(report.isPresent());
+}
+
+TEST(RadarReport, IsPresentWhenBoth) {
+    constexpr RadarReport report{TargetState::kBoth, 83, 79};
+    EXPECT_TRUE(report.isPresent());
+}
+
 int main(int argc, char** argv) {
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();

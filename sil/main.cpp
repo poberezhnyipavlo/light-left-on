@@ -4,27 +4,16 @@
 #include <iostream>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
-#include "../lib/LightStatusHandler/LightStatusHandler.h"
-#include "../lib/ReminderPolicy/ReminderPolicy.h"
+#include "Config.h"
+#include "LightStatusHandler.h"
+#include "ReminderCore.h"
+#include "ReminderPolicy.h"
+
 namespace {
-namespace light_config {
-constexpr uint16_t kOnBelow = 3400;
-constexpr uint16_t kOffAbove = 3500;
-static_assert(
-    kOnBelow < kOffAbove,
-    "kOnBelow must be less than kOffAbove, otherwise there is no hysteresis band"
-);
-}  // namespace light_config
-
-namespace reminder_config {
-constexpr uint32_t kMsPerMinute = 60 * 1000;
-constexpr uint32_t kFirstReminderDelayMs = 3 * kMsPerMinute;
-constexpr uint32_t kRepeatIntervalMs = 1 * kMsPerMinute;
-constexpr uint8_t kMaxTimesSent = 10;
-}  // namespace reminder_config
-
 struct TimelineEntry {
     uint32_t seconds;
     uint16_t raw_light;
@@ -167,12 +156,13 @@ const char* toString(ReminderAction action) {
     return "unknown";
 }
 
-LightStatusHandler light_status_handler(light_config::kOnBelow, light_config::kOffAbove);
-ReminderPolicy reminder_policy{
+ReminderCore core(
     reminder_config::kFirstReminderDelayMs,
     reminder_config::kRepeatIntervalMs,
-    reminder_config::kMaxTimesSent
-};
+    reminder_config::kMaxTimesSent,
+    light_config::kOnBelow,
+    light_config::kOffAbove
+);
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -183,7 +173,7 @@ int main(int argc, char* argv[]) {
 
     try {
         Scenario scenario = readScenario(argv[1]);
-        std::vector<TimelineEntry> entries = scenario.entries;
+        const auto& entries = scenario.entries;
         std::size_t index = 0;
         std::optional<LightStatus> prev_light_status;
 
@@ -199,20 +189,19 @@ int main(int argc, char* argv[]) {
             }
 
             const TimelineEntry entry = entries[index];
-            LightStatus light_status = light_status_handler.update(entry.raw_light);
-            if (prev_light_status != light_status) {
-                std::cout << formatTime(t) << " " << toString(light_status) << std::endl;
-                prev_light_status = light_status;
+            const ReminderAction action = core.step(entry.is_present, entry.raw_light, t * 1000);
+            if (prev_light_status != core.lightStatus()) {
+                std::cout << formatTime(t) << " " << toString(core.lightStatus()) << std::endl;
+                prev_light_status = core.lightStatus();
             }
-            const ReminderAction reminder =
-                reminder_policy.update(light_status, entry.is_present, t * 1000);
-            if (reminder != ReminderAction::kNone) {
-                std::cout << formatTime(t) << " " << toString(reminder) << std::endl;
+
+            if (action != ReminderAction::kNone) {
+                std::cout << formatTime(t) << " " << toString(action) << std::endl;
             }
         }
 
         std::cout << "end" << std::endl;
-    } catch (std::exception& e) {
+    } catch (const std::exception& e) {
         std::cerr << e.what() << std::endl;
         return 1;
     }

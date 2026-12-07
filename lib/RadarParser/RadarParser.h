@@ -15,6 +15,10 @@ struct RadarReport {
     TargetState state;
     uint16_t moving_distance_cm;
     uint16_t stationary_distance_cm;
+
+    [[nodiscard]] bool isPresent() const {
+        return state != TargetState::kNone;
+    }
 };
 
 class RadarParser {
